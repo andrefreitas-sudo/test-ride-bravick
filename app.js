@@ -547,8 +547,9 @@
         `Ficar dentro do percurso: ${d.limite_percurso || '—'}.`,
         `Devolver a moto em até ${d.tempo_max_min} minutos.`,
         'Não fazer manobras arriscadas e cuidar bem da moto.'] },
-      { t: '5. Responsabilidade', p: ['Durante o test ride, a moto fica sob minha responsabilidade. Por isso:'], i: [
-        'Pago as multas desse período e autorizo a concessionária a me indicar como condutor(a) ao órgão de trânsito.',
+      { t: '5. Responsabilidade', p: [
+        'Declaro ser legalmente habilitado(a), conforme a CNH apresentada, e ter pleno conhecimento da legislação de trânsito (Lei nº 9.503/1997 – CTB). Havendo infração durante o test ride, reconheço-me como condutor(a) infrator(a), obrigo-me a assinar a indicação de condutor prevista no art. 257, § 7º, do CTB, e assumo integralmente multas, pontos na CNH e demais custos decorrentes, autorizando a concessionária a me indicar e a cobrar os valores que ela vier a pagar.',
+        'Durante o test ride, a moto fica sob minha responsabilidade. Por isso:'], i: [
         'Respondo pelos danos que eu causar à moto, a outras pessoas ou a bens.',
         'Se houver dano, pago a franquia do seguro, quando houver, ou o valor do conserto, se não houver seguro.'] },
       { t: '6. Dados pessoais (LGPD)', p: [

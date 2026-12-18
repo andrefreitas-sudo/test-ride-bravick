@@ -1,5 +1,5 @@
 // Service worker — guarda só a interface (nunca dados de clientes).
-const VERSAO = 'trb-v11';
+const VERSAO = 'trb-v12';
 
 // Interface do app: baixada na instalação.
 // jspdf entra também: o termo em PDF sai na hora, sem esperar a rede. xlsx fica de fora (só exportação).
