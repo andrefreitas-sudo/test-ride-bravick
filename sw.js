@@ -1,16 +1,13 @@
 // Service worker — guarda só a interface (nunca dados de clientes).
-const VERSAO = 'trb-v10';
-const CACHE_OCR = 'trb-leitura'; // arquivos da leitura da CNH: pesados e sempre iguais, nunca apagados
+const VERSAO = 'trb-v11';
 
 // Interface do app: baixada na instalação.
-// jspdf e xlsx ficam de fora — são carregados só quando o termo é gerado ou a planilha exportada.
+// jspdf entra também: o termo em PDF sai na hora, sem esperar a rede. xlsx fica de fora (só exportação).
 const ARQUIVOS = [
   './', './index.html', './styles.css', './app.js', './config.js',
   './vendor/supabase.js', './manifest.webmanifest',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png', './vendor/jspdf.js',
 ];
-
-const ehLeitura = (url) => url.pathname.includes('/vendor/tesseract/');
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -23,7 +20,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((ks) => Promise.all(ks.filter((k) => k !== VERSAO && k !== CACHE_OCR).map((k) => caches.delete(k))))
+      .then((ks) => Promise.all(ks.filter((k) => k !== VERSAO).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -38,12 +35,6 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return; // o servidor de dados vai sempre direto
-
-  // Arquivos da leitura da CNH: do aparelho sempre que já estiverem lá (são ~3 MB)
-  if (ehLeitura(url)) {
-    e.respondWith(caches.match(req, { cacheName: CACHE_OCR }).then((r) => r || daRede(req, CACHE_OCR)));
-    return;
-  }
 
   // Interface e página: respondem na hora com o que já está no aparelho e buscam a
   // versão nova em segundo plano. É o que faz o app abrir sem esperar a rede.

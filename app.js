@@ -725,10 +725,10 @@
       return { dataUrl: bruto, tipo: 'application/pdf', nome: file.name };
     }
     const img = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Imagem inválida. Tente tirar a foto de novo.')); i.src = bruto; });
-    const max = 1800, esc_ = Math.min(1, max / Math.max(img.width, img.height));
+    const max = 1400, esc_ = Math.min(1, max / Math.max(img.width, img.height));
     const c = document.createElement('canvas'); c.width = Math.round(img.width * esc_); c.height = Math.round(img.height * esc_);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return { dataUrl: c.toDataURL('image/jpeg', 0.85), tipo: 'image/jpeg', nome: file.name };
+    return { dataUrl: c.toDataURL('image/jpeg', 0.78), tipo: 'image/jpeg', nome: file.name };
   }
   // Converte sem usar fetch (a política de segurança da página bloqueia fetch de data:)
   function dataUrlParaBlob(u) {
@@ -736,162 +736,6 @@
     const bin = atob(dados), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new Blob([bytes], { type: (cab.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream' });
-  }
-
-  // ------------------------------------------------------------------ leitura da CNH no próprio aparelho (OCR, sem IA)
-  let ocr = null, ocrPreparando = null;
-
-  // Alguns aparelhos antigos não têm SIMD; para esses existe uma versão alternativa do motor.
-  function arquivoMotor(base) {
-    let simd = false;
-    try {
-      simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
-    } catch (_) { /* sem SIMD */ }
-    return base + (simd ? 'tesseract-core-simd-lstm.js' : 'tesseract-core-lstm.js');
-  }
-
-  // Baixa e liga o motor de leitura. Chamado assim que a tela da CNH abre, enquanto o
-  // vendedor ainda está tirando a foto — na segunda vez já está pronto no aparelho.
-  function prepararOCR() {
-    if (ocr) return Promise.resolve(ocr);
-    if (!ocrPreparando) {
-      ocrPreparando = (async () => {
-        await carregarScript('vendor/tesseract/tesseract.min.js');
-        const base = new URL('vendor/tesseract/', location.href.split('#')[0]).href;
-        ocr = await window.Tesseract.createWorker('por', 1, {
-          workerPath: base + 'worker.min.js', corePath: arquivoMotor(base), langPath: base,
-          workerBlobURL: false, gzip: true,
-          logger: (m) => {
-            if (!W || !W.lendo) return;
-            const pct = Math.round((m.progress || 0) * 100);
-            const fase = /recognizing/i.test(m.status) ? 'Lendo a CNH' : 'Preparando a leitura';
-            W.passoLeitura = pct > 0 && pct < 100 ? `${fase}… ${pct}%` : `${fase}…`;
-            const el = document.getElementById('status-leitura');
-            if (el) el.textContent = W.passoLeitura;
-          },
-        });
-        return ocr;
-      })().catch((e) => { ocrPreparando = null; throw e; });
-    }
-    return ocrPreparando;
-  }
-
-  async function reconhecer(canvas) {
-    const motor = await prepararOCR();
-    const { data } = await motor.recognize(canvas);
-    return data.text || '';
-  }
-
-  // Tons de cinza com contraste reforçado: reduz o fundo de segurança da CNH
-  function prepararParaLeitura(img, giro) {
-    const max = 1800, esc_ = Math.min(1, max / Math.max(img.width, img.height));
-    const w = Math.round(img.width * esc_), h = Math.round(img.height * esc_);
-    const c = document.createElement('canvas'), deitado = giro === 90 || giro === 270;
-    c.width = deitado ? h : w; c.height = deitado ? w : h;
-    const x = c.getContext('2d', { willReadFrequently: true });
-    x.translate(c.width / 2, c.height / 2); x.rotate((giro * Math.PI) / 180); x.drawImage(img, -w / 2, -h / 2, w, h);
-    const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
-    for (let i = 0; i < p.length; i += 4) {
-      let v = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-      v = Math.max(0, Math.min(255, (v - 110) * 1.9 + 128));
-      p[i] = p[i + 1] = p[i + 2] = v;
-    }
-    x.putImageData(d, 0, 0);
-    return c;
-  }
-
-  function validaRegistroCNH(n) {
-    if (!/^\d{11}$/.test(n) || /^(\d)\1+$/.test(n)) return false;
-    let v = 0;
-    for (let i = 0, j = 9; i < 9; i++, j--) v += +n[i] * j;
-    let d1 = v % 11, desc = 0;
-    if (d1 >= 10) { d1 = 0; desc = 2; }
-    v = 0;
-    for (let i = 0, j = 1; i < 9; i++, j++) v += +n[i] * j;
-    const r = v % 11, d2 = r >= 10 ? 0 : r - desc;
-    return `${d1}${d2 < 0 ? d2 + 11 : d2}` === n.slice(9);
-  }
-
-  // Interpreta o texto reconhecido. Só devolve o que tiver boa evidência; o resto fica para o vendedor.
-  function extrairCNH(texto) {
-    const T = texto.toUpperCase().replace(/[|]/g, ' ');
-    const linhas = T.split('\n').map((l) => l.trim()).filter(Boolean);
-    const out = { nome: '', cpf: '', nascimento: '', registro: '', categoria: '', validade: '' };
-
-    const cpfs = [...T.matchAll(/(\d{3})[.,\s]?(\d{3})[.,\s]?(\d{3})\s?[-–—]\s?(\d{2})/g)].map((m) => m.slice(1).join(''));
-    out.cpf = cpfs.find(validaCPF) || '';
-
-    const onzes = [...T.matchAll(/(?<!\d)\d{11}(?!\d)/g)].map((m) => m[0]).filter((n) => n !== out.cpf);
-    if (!out.cpf) { const c = onzes.find((n) => validaCPF(n) && !validaRegistroCNH(n)); if (c) out.cpf = c; }
-    out.registro = onzes.find((n) => n !== out.cpf && validaRegistroCNH(n)) || '';
-
-    const hoje = hojeLocal(), ano = +hoje.slice(0, 4);
-    const datas = [...new Set([...T.matchAll(/(\d{2})\s?[\/.]\s?(\d{2})\s?[\/.]\s?(\d{4})/g)].map((m) => brParaISO(`${m[1]}/${m[2]}/${m[3]}`)).filter(Boolean))].sort();
-    const nasc = datas.find((d) => +d.slice(0, 4) >= ano - 100 && +d.slice(0, 4) <= ano - 18);
-    if (nasc && datas.length >= 2) out.nascimento = nasc;
-    const ult = datas[datas.length - 1];
-    if (ult && datas.length >= 2 && +ult.slice(0, 4) <= ano + 11 && ult !== out.nascimento && ult > `${ano - 6}-01-01`) out.validade = ult;
-
-    // Os rótulos da CNH são miúdos e muitas vezes não saem na leitura; por isso a busca não depende deles.
-    const CAT = /^(ACC|A[B-E]|[A-E])$/;
-    const soLetras = (l) => l.replace(/\d{2}\s?[\/.]\s?\d{2}\s?[\/.]\s?\d{4}/g, ' ').replace(/[\d.,\-–—\/]+/g, ' ').replace(/[^A-ZÀ-Ü\s]/g, ' ').replace(/\s+/g, ' ').trim();
-    const ROTULO = /CAT|HAB|REGISTRO|CPF|VALIDADE|EMISS|N[ºO°]?$/;
-    const comNumero = linhas.filter((l) => (out.registro && l.includes(out.registro)) || /\d{3}[.,\s]?\d{3}[.,\s]?\d{3}\s?[-–—]\s?\d{2}/.test(l) || /CAT[.\s]*HAB|CATEGORIA/.test(l));
-    for (const l of comNumero) {
-      const rotCat = /CAT[.\s]*HAB|CATEGORIA/.test(l); // nessa linha, "ACC" e "PERMISSÃO" são rótulos, não a categoria
-      const sobra = soLetras(l).split(' ').filter((p) => p && !ROTULO.test(p) && !/^PERMISS/.test(p) && !(rotCat && p === 'ACC'));
-      const achou = sobra.filter((p) => CAT.test(p));
-      if (achou.length === 1 && sobra.length <= 2) { out.categoria = achou[0]; break; }
-    }
-    if (!out.categoria) {
-      const i = linhas.findIndex((l) => /CAT[.\s]*HAB|CATEGORIA/.test(l));
-      const prox = i >= 0 ? soLetras(linhas[i + 1] || '').split(' ').filter(Boolean) : [];
-      if (prox.length === 1 && CAT.test(prox[0])) out.categoria = prox[0];
-    }
-
-    // Nome: é a primeira informação do documento, logo abaixo do cabeçalho. No modelo novo a data da
-    // 1ª habilitação fica na mesma linha, então datas e números são descartados em vez de eliminar a linha.
-    const INSTITUCIONAL = /REP[UÚ]BLICA|FEDERATIVA|BRASIL|MINIST|SECRETARIA|CARTEIRA|NACIONAL|DEPARTAMENTO|TR[AÂ]NSITO|INFRAESTRUTURA|TRANSPORTES|CIDADES|DENATRAN|SENATRAN|DETRAN|DRIVER|LICENSE|PERMISO|CONDUC|TERRIT|V[AÁ]LIDA|ESTADO/;
-    const CAMPO = /FILIA|IDENTIDADE|EMISSOR|NASCIMENTO|VALIDADE|REGISTRO|CATEGORIA|PERMISS|OBSERVA|ASSINATURA|NACIONALIDADE|LOCAL|EMISS[AÃ]O|PORTADOR/;
-    const ROTULO_NOME = /^(NOME|SOBRENOME|SOCIAL|HABILITA[CÇ][AÃ]O|HABILITACAO|E)$/;
-    const UFS = /^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/;
-    const LIGA = /^(DA|DE|DO|DAS|DOS|E)$/;
-    const temData = (l) => /\d{2}\s?[\/.]\s?\d{2}\s?[\/.]\s?\d{4}/.test(l);
-    const temCPF = (l) => /\d{3}[.,\s]?\d{3}[.,\s]?\d{3}\s?[-–—]\s?\d{2}/.test(l);
-    const nomeDaLinha = (l) => {
-      if (INSTITUCIONAL.test(l)) return '';
-      let ps = l.replace(/[^A-ZÀ-Ü\s]/g, ' ').split(/\s+/).filter(Boolean);
-      while (ps.length && ROTULO_NOME.test(ps[0])) ps.shift();          // rótulo colado no início ("NOME E SOBRENOME ...")
-      while (ps.length && /^HABILITA/.test(ps[ps.length - 1])) ps.pop(); // "1ª HABILITAÇÃO" colado no fim
-      if (ps.some((x) => CAMPO.test(x))) return '';
-      if (temData(l) && ps.length && UFS.test(ps[ps.length - 1])) return ''; // "data, cidade, UF" é o local de nascimento
-      while (ps.length && ps[0].length === 1) ps.shift();               // ruído de leitura nas pontas
-      while (ps.length && (ps[ps.length - 1].length === 1 || LIGA.test(ps[ps.length - 1]))) ps.pop();
-      ps = ps.filter((x) => x.length >= 2);
-      const fortes = ps.filter((x) => x.length >= 3 && !LIGA.test(x));
-      return fortes.length >= 2 && ps.join('').length >= 8 ? ps.join(' ').slice(0, 120) : '';
-    };
-    const iFim = linhas.findIndex((l) => /FILIA/.test(l) || temCPF(l) || (out.registro && l.includes(out.registro)));
-    const topo = linhas.slice(0, iFim >= 0 ? iFim : Math.min(linhas.length, 10));
-    const iRot = topo.findIndex((l) => /\bNOME\b/.test(l) && !/FILIA|SOCIAL\s*$/.test(l));
-    for (const l of [...topo.slice(Math.max(0, iRot)), ...topo.slice(0, Math.max(0, iRot))]) {
-      const n = nomeDaLinha(l);
-      if (n) { out.nome = n; break; }
-    }
-    if (!out.cpf && !out.registro && !out.validade) out.nome = ''; // sem nenhum número de CNH, não é um documento confiável
-    return out;
-  }
-
-  async function lerLocal(dataUrl) {
-    const img = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Imagem inválida.')); i.src = dataUrl; });
-    let melhor = null, pontos = -1;
-    for (const giro of [0, 90, 270]) {
-      const d = extrairCNH(await reconhecer(prepararParaLeitura(img, giro)));
-      const n = Object.values(d).filter(Boolean).length;
-      if (n > pontos) { melhor = d; pontos = n; }
-      if (d.cpf || n >= 3) break; // já está na posição certa
-    }
-    return melhor;
   }
 
   // ------------------------------------------------------------------ novo test ride (assistente)
@@ -958,32 +802,6 @@
     };
     $('#in-cam').addEventListener('change', escolher);
     $('#in-arq').addEventListener('change', escolher);
-  }
-
-  async function lerCNH() {
-    const w = W;
-    w.lendo = true; w.erroLeitura = ''; w.leuIA = false; w.lidos = []; w.passoLeitura = '';
-    passoCNH();
-    try {
-      const pdf = w.cnh.tipo === 'application/pdf', ia = S.config.leitura_ia === true;
-      let d;
-      if (ia) {
-        try { d = (await invocar('ler-cnh', { arquivo: w.cnh.dataUrl.split(',')[1], tipo: w.cnh.tipo })).dados || {}; }
-        catch (e) { if (pdf) throw e; d = await lerLocal(w.cnh.dataUrl); }
-      } else {
-        if (pdf) throw new Error('A leitura automática funciona com foto. Para PDF, preencha os dados.');
-        d = await lerLocal(w.cnh.dataUrl);
-      }
-      const mapa = { nome: d.nome, cpf: d.cpf ? maskCPF(d.cpf) : '', nascimento: isoParaBR(d.nascimento), registro: d.registro, categoria: CATS_TODAS.includes(d.categoria) ? d.categoria : '', validade: isoParaBR(d.validade) };
-      Object.entries(mapa).forEach(([k, v]) => { if (v) { w.f[k] = v; w.lidos.push(k); } });
-      w.leuIA = w.lidos.length > 0;
-      if (!w.leuIA) w.erroLeitura = 'Não foi possível ler a CNH nesta imagem. Tente outra foto ou preencha manualmente.';
-    } catch (err) {
-      w.erroLeitura = /PDF/.test(err?.message || '') ? err.message : 'Não foi possível ler a CNH. Tente outra foto ou preencha manualmente.';
-    }
-    w.lendo = false;
-    if (W !== w || !location.hash.startsWith('#/novo')) return; // saiu da tela enquanto lia
-    if (w.leuIA) { toast('CNH lida. Confira os dados.'); irPasso(2); } else passoCNH();
   }
 
   function situacaoCNH(f) {
@@ -1639,7 +1457,6 @@
         <label class="f"><span>Guardar a foto da CNH por (dias)</span><input class="input" name="dias" type="number" min="1" max="365" value="${esc(parseInt(c.retencao_cnh_dias, 10) || 90)}">
           <div class="hint">Depois desse prazo a foto é apagada automaticamente. O termo assinado continua guardado.</div></label>
         <label class="check"><input type="checkbox" name="obrig" ${c.cnh_obrigatoria !== false ? 'checked' : ''}> Exigir a foto da CNH em todo test ride</label>
-        <label class="check"><input type="checkbox" name="ia" ${c.leitura_ia === true ? 'checked' : ''}> Ler a CNH com IA (exige a função “ler-cnh” e uma chave no servidor)</label>
         <label class="f"><span>Mensagem do WhatsApp</span><textarea class="input" name="msg" style="min-height:220px" maxlength="1500">${esc(typeof c.mensagem_whatsapp === 'string' ? c.mensagem_whatsapp : '')}</textarea>
           <div class="hint">Use <b>{nome}</b> (primeiro nome do cliente), <b>{loja}</b> e <b>{link}</b> (link do termo — obrigatório).</div></label>
         <div class="actions" style="justify-content:flex-end"><button class="btn primary" type="submit">Salvar</button></div>
@@ -1654,7 +1471,6 @@
       const { error } = await sb.from('configuracoes').upsert([
         { chave: 'retencao_cnh_dias', valor: Math.min(365, Math.max(1, parseInt(f.dias.value, 10) || 90)), atualizado_em: agora },
         { chave: 'cnh_obrigatoria', valor: f.obrig.checked, atualizado_em: agora },
-        { chave: 'leitura_ia', valor: f.ia.checked, atualizado_em: agora },
         { chave: 'mensagem_whatsapp', valor: msg, atualizado_em: agora },
       ]);
       solta();

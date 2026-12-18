@@ -30,11 +30,10 @@ O Master cadastra cada colaborador só com o primeiro nome (que vira o login) e 
 | `index.html`, `app.js`, `styles.css` | O aplicativo |
 | `config.js` | URL e chave pública do Supabase |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Instalação no celular (PWA) |
-| `vendor/` | Supabase 2.118.0, jsPDF 4.2.1, SheetJS 0.18.5 e Tesseract.js 5.1.1 (leitura da CNH), hospedados aqui |
+| `vendor/` | Supabase 2.118.0, jsPDF 4.2.1, SheetJS 0.18.5 hospedados aqui |
 | `supabase/schema.sql` | Banco completo — pode ser rodado de novo com segurança |
 | `supabase/master.sql` | Cria o perfil Master |
 | `supabase/admin-usuarios.ts` | Função: criar usuários, gerar senha, ativar/desativar |
-| `supabase/ler-cnh.ts` | Função opcional: leitura da CNH por IA (desligada por padrão) |
 | `supabase/termo.ts` | Função: link público do termo (WhatsApp) |
 
 ## Instalação
@@ -43,7 +42,6 @@ O Master cadastra cada colaborador só com o primeiro nome (que vira o login) e 
    O login no app é o **usuário curto** (ex.: `andre`), não o e-mail. O endereço serve só porque o serviço de login exige um.
 3. **Funções (Edge Functions):** criar `admin-usuarios` e `termo` com o conteúdo dos arquivos `.ts`.
    - Em `termo`, **desligar "Verify JWT"** (o cliente abre o link sem login).
-   - Opcional: criar `ler-cnh`, cadastrar `ANTHROPIC_API_KEY` ou `GEMINI_API_KEY` em Secrets e ligar "Ler a CNH com IA" em Configurações.
 4. **config.js:** colar a URL e a chave pública (publishable) do projeto.
 5. **GitHub Pages:** publicar a branch `main`.
 
