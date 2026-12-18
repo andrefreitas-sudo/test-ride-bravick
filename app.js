@@ -621,9 +621,8 @@
 
     titulo('1. Identificação do condutor');
     campos([['Nome completo', d.cliente_nome]]);
-    campos([['CPF', d.cliente_cpf], ['Data de nascimento', d.cliente_nascimento ? fmtData(d.cliente_nascimento) : '—'], ['Telefone', d.cliente_telefone]]);
-    campos([['CNH', d.cnh_arquivo || d.cnh_enviada_em ? 'Apresentada e arquivada' : 'Apresentada'], ['Nº de registro', d.cnh_numero], ['Categoria', d.cnh_categoria]]);
-    campos([['E-mail', d.cliente_email], ['Cidade do test ride', d.cidade]]);
+    campos([['CPF', d.cliente_cpf], ['Telefone', d.cliente_telefone], ['Cidade do test ride', d.cidade]]);
+    campos([['CNH', d.cnh_arquivo || d.cnh_enviada_em ? 'Apresentada e arquivada' : 'Apresentada'], ...(d.cnh_categoria ? [['Categoria', d.cnh_categoria]] : []), ...(d.cliente_email ? [['E-mail', d.cliente_email]] : [])]);
     secao(secoes[0]);
 
     titulo('3. Informações da motocicleta');
@@ -1008,20 +1007,10 @@
           <label class="f"><span>CPF <em>*</em></span><input class="input" name="cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off" value="${esc(f.cpf)}"></label>
           <label class="f"><span>Telefone (WhatsApp) <em>*</em></span><input class="input" name="telefone" inputmode="tel" placeholder="(17) 91234-5678" autocomplete="off" value="${esc(f.telefone)}"></label>
         </div>
-        <button type="button" class="btn ghost sm" data-extra style="justify-self:start">Mais dados (opcional)</button>
-        <div id="extra" class="${f.categoria || f.registro || f.nascimento || f.email ? '' : 'hidden'}">
-          <div class="form-grid cols-2">
-            <label class="f"><span>Categoria da CNH</span><select class="input" name="categoria"><option value="">Não informada</option>${CATS_TODAS.map((c) => `<option value="${c}" ${f.categoria === c ? 'selected' : ''}>${c}${CATS_MOTO.includes(c) ? '' : ' (não habilita moto)'}</option>`).join('')}</select></label>
-            <label class="f"><span>Nº de registro da CNH</span><input class="input" name="registro" inputmode="numeric" maxlength="11" autocomplete="off" value="${esc(f.registro)}"></label>
-            <label class="f"><span>Data de nascimento</span><input class="input" name="nascimento" inputmode="numeric" placeholder="DD/MM/AAAA" autocomplete="off" value="${esc(f.nascimento)}"></label>
-            <label class="f"><span>E-mail</span><input class="input" name="email" type="email" inputmode="email" placeholder="cliente@email.com" autocomplete="off" value="${esc(f.email)}"></label>
-          </div>
-        </div>
-
         <div class="actions" style="justify-content:space-between"><button type="button" class="btn" data-voltar>${I.back} Voltar</button><button class="btn primary" type="submit">Continuar ${I.next}</button></div>
       </form></div>`;
     const form = $('#f-dados');
-    const campos = ['nome', 'cpf', 'telefone', 'email', 'nascimento', 'registro', 'categoria'];
+    const campos = ['nome', 'cpf', 'telefone'];
     const ler = () => {
       campos.forEach((k) => { f[k] = form[k].value.trim(); });
       f.motos = $$('input[name=moto]:checked', form).map((x) => x.value);
@@ -1031,11 +1020,8 @@
       $('#avisos').innerHTML = erros.map((e) => `<div class="banner bad" style="margin-bottom:8px">${I.alert}<div><b>Não é possível continuar.</b> ${esc(e)}</div></div>`).join('');
       $('button[type=submit]', form).disabled = erros.length > 0;
     };
-    on(form, '[data-extra]', 'click', () => $('#extra').classList.toggle('hidden'));
     form.cpf.addEventListener('input', (e) => { e.target.value = maskCPF(e.target.value); });
     form.telefone.addEventListener('input', (e) => { e.target.value = maskFone(e.target.value); });
-    form.registro.addEventListener('input', (e) => { e.target.value = digitos(e.target.value).slice(0, 11); });
-    form.nascimento.addEventListener('input', (e) => { e.target.value = maskData(e.target.value); });
     form.addEventListener('input', () => { ler(); avisar(); });
     form.addEventListener('change', () => { ler(); avisar(); });
     on(form, '[data-voltar]', 'click', () => { ler(); irPasso(1); });
@@ -1046,8 +1032,6 @@
       if (f.nome.split(/\s+/).length < 2) return erro('nome', 'Informe o nome completo do cliente.');
       if (!validaCPF(f.cpf)) return erro('cpf', 'CPF inválido.');
       if (digitos(f.telefone).length < 10) return erro('telefone', 'Telefone inválido. Informe DDD e número.');
-      if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return erro('email', 'E-mail inválido.');
-      if (f.nascimento && (!brParaISO(f.nascimento) || brParaISO(f.nascimento) >= hojeLocal())) return erro('nascimento', 'Data de nascimento inválida.');
       if (situacaoCNH(f).length) return avisar();
       irPasso(3);
     });

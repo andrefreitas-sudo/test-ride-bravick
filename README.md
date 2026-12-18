@@ -6,7 +6,7 @@ Sistema independente (não usa o banco do CRM). Mesmo modelo do RH Grupo Nogueir
 
 ## Fluxo do atendimento
 1. **CNH** — foto (ou PDF), arquivada por 90 dias. Sem leitura automática.
-2. **Dados** — uma ou mais motos, nome, CPF e telefone (obrigatórios). Categoria, nº da CNH, nascimento e e-mail são opcionais.
+2. **Dados** — uma ou mais motos, nome, CPF e telefone (todos obrigatórios).
 3. **Termo** — texto completo na tela, tempo máximo e limite do percurso.
 4. **Assinaturas** — cliente e responsável assinam com o dedo.
 5. **Pronto** — WhatsApp em um toque, ver, baixar ou compartilhar o PDF.
