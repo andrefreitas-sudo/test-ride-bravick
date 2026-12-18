@@ -5,7 +5,7 @@
   'use strict';
 
   const C = window.TRB_CONFIG || {};
-  const NOME_APP = 'TEST RIDE BRAVICK';
+  const NOME_APP = 'TEST RIDE - ROYAL ENFIELD BRAVICK';
   const root = document.getElementById('root');
   const S = { me: null, lojas: [], motos: [], config: {}, rides: null, ridesEm: 0, ultimaAtividade: Date.now() };
   let sb = null;
@@ -36,6 +36,11 @@
   const DOMINIO_LOGIN = 'testride.bravick.com.br'; // endereço técnico do login; nada é enviado para ele
   const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const sugerirUsuario = (nome) => semAcento(nome).trim().split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+  // PIN de 4 letras ou números. O serviço de login exige no mínimo 6 caracteres,
+  // então o PIN é convertido aqui num valor maior (sempre o mesmo para o mesmo PIN).
+  // Maiúsculas e minúsculas são iguais: "ab12" e "AB12" entram do mesmo jeito.
+  const PIN_OK = /^[A-Za-z0-9]{4}$/;
+  const senhaDoPin = (pin) => 'trb-' + String(pin).trim().toUpperCase();
   const MODELOS_RE = ['Hunter 350', 'Classic 350', 'Meteor 350', 'Bullet 350', 'Himalayan 450', 'Guerrilla 450', 'Super Meteor 650', 'Shotgun 650', 'Bear 650', 'Classic 650'];
 
   // Máscaras e validações
@@ -239,24 +244,17 @@
     root.innerHTML = `
       <div class="login-wrap"><form class="login" id="f-login" novalidate>
         <div class="logo"><img src="icons/icon-192.png" alt=""><div><h1>${NOME_APP}</h1>
-        <small>Royal Enfield · Termo digital de test ride</small></div></div>
+        <small>Termo digital de test ride</small></div></div>
         <div class="card form-grid">
           ${msg ? `<div class="chip warn plain" style="white-space:normal">${esc(msg)}</div>` : ''}
           <label class="f"><span>Usuário</span><input class="input" type="text" name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
           <label class="f"><span>PIN</span>
-            <div style="display:flex;gap:8px"><input class="input" type="password" name="senha" inputmode="numeric" autocomplete="current-password" required style="flex:1">
-            <button type="button" class="btn" data-abc title="Trocar o teclado">ABC</button></div></label>
+            <input class="input" type="password" name="senha" autocomplete="current-password" autocapitalize="characters" autocorrect="off" spellcheck="false" required></label>
           <button class="btn primary block" type="submit">Entrar</button>
           <small class="muted" style="text-align:center">Esqueceu a senha? Fale com o administrador do sistema.</small>
         </div>
       </form></div>`;
     const f = $('#f-login');
-    on(f, '[data-abc]', 'click', (e) => {
-      const letras = f.senha.inputMode !== 'numeric';
-      f.senha.inputMode = letras ? 'numeric' : 'text';
-      e.currentTarget.textContent = letras ? 'ABC' : '123';
-      f.senha.blur(); f.senha.focus();
-    });
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const entrada = f.usuario.value.trim(), senha = f.senha.value;
@@ -271,7 +269,11 @@
           try { achado = (await sb.rpc('email_do_usuario', { u: email })).data; } catch (_) { /* segue com o endereço padrão */ }
           email = achado || `${email}@${DOMINIO_LOGIN}`;
         }
-        ({ error } = await sb.auth.signInWithPassword({ email, password: senha }));
+        // PIN de 4 caracteres primeiro; se não entrar, tenta como senha antiga (PIN de 6 números ou senha longa)
+        if (PIN_OK.test(senha.trim())) ({ error } = await sb.auth.signInWithPassword({ email, password: senhaDoPin(senha) }));
+        if (!PIN_OK.test(senha.trim()) || (error && !/rate|too many|fetch|network|Load failed/i.test(error.message))) {
+          ({ error } = await sb.auth.signInWithPassword({ email, password: senha }));
+        }
       } catch (err) {
         error = err;
       }
@@ -288,17 +290,16 @@
   }
 
   function validarSenha(s) {
-    if (/^\d+$/.test(s)) return s.length === 6 ? null : 'O PIN precisa ter 6 números.';
-    return s.length >= 6 ? null : 'A senha precisa ter pelo menos 6 caracteres.';
+    return PIN_OK.test(String(s).trim()) ? null : 'O PIN precisa ter 4 letras ou números.';
   }
 
   function telaTrocarSenha(obrigatoria) {
     const html = `
       <form id="f-senha" class="form-grid" novalidate>
         ${obrigatoria ? '<p class="muted" style="margin:0">Por segurança, crie um PIN pessoal para continuar.</p>' : ''}
-        <label class="f"><span>Novo PIN</span><input class="input" type="password" inputmode="numeric" name="s1" autocomplete="new-password" required></label>
-        <label class="f"><span>Repita o novo PIN</span><input class="input" type="password" inputmode="numeric" name="s2" autocomplete="new-password" required>
-        <div class="hint">6 números.</div></label>
+        <label class="f"><span>Novo PIN</span><input class="input" type="password" name="s1" maxlength="4" autocapitalize="characters" autocomplete="new-password" required></label>
+        <label class="f"><span>Repita o novo PIN</span><input class="input" type="password" name="s2" maxlength="4" autocapitalize="characters" autocomplete="new-password" required>
+        <div class="hint">4 letras ou números.</div></label>
         <div class="actions" style="justify-content:flex-end">
           ${obrigatoria ? '<button type="button" class="btn ghost" data-sair>Sair</button>' : '<button type="button" class="btn" data-fechar>Cancelar</button>'}
           <button class="btn primary" type="submit">Salvar PIN</button></div>
@@ -314,12 +315,12 @@
     const f = $('#f-senha');
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const s1 = f.s1.value, s2 = f.s2.value;
+      const s1 = f.s1.value.trim(), s2 = f.s2.value.trim();
       const inval = validarSenha(s1);
       if (inval) return toast(inval, true);
-      if (s1 !== s2) return toast('Os PINs não conferem.', true);
+      if (s1.toUpperCase() !== s2.toUpperCase()) return toast('Os PINs não conferem.', true);
       const solta = travar($('button[type=submit]', f), 'Salvando…');
-      const { error } = await sb.auth.updateUser({ password: s1 });
+      const { error } = await sb.auth.updateUser({ password: senhaDoPin(s1) });
       if (error) { solta(); return toast(/same|different/i.test(error.message) ? 'O novo PIN deve ser diferente do atual.' : erroAmigavel(error), true); }
       await sb.rpc('senha_trocada');
       toast('PIN atualizado.');
@@ -530,35 +531,37 @@
   }
 
   // ------------------------------------------------------------------ termo (texto único para tela e PDF)
+  // Texto em linguagem simples. Base: Código de Trânsito (arts. 162-164 e 257) e LGPD (Lei 13.709/2018).
   function termoSecoes(d) {
+    const emp = d.razao_social || 'a concessionária';
     return [
-      { t: '2. Declarações do condutor', p: ['Declaro, para os devidos fins, que:'], i: [
-        'Estou plenamente apto(a) a conduzir motocicletas, possuindo experiência compatível com o modelo disponibilizado para teste;',
-        'Sou habilitado(a) conforme legislação vigente, com CNH válida e na categoria adequada;',
-        'Encontro-me em perfeitas condições físicas e psicológicas para condução do veículo;',
-        'Não estou sob efeito de álcool, substâncias psicoativas, entorpecentes ou medicamentos que possam comprometer minha capacidade de condução;',
-        'Tenho pleno conhecimento das normas de trânsito vigentes e me comprometo a cumpri-las integralmente.'] },
-      { t: '4. Regras do test ride', p: ['O condutor declara ciência e concordância com as seguintes regras:'], i: [
-        'Uso obrigatório de capacete devidamente afixado, recomendado o uso de luvas, calçados fechados e vestimenta adequada;',
-        'Respeitar integralmente as leis de trânsito vigentes;',
-        'É expressamente proibida a condução da motocicleta por terceiros;',
-        `O percurso deverá respeitar o limite geográfico definido pela concessionária: ${d.limite_percurso || '—'};`,
-        `Tempo máximo de utilização: ${d.tempo_max_min} minutos;`,
-        'Vedado o uso para fins diversos do test ride, incluindo transporte de terceiros, manobras perigosas ou condução imprudente;',
-        'O condutor deverá zelar pela integridade da motocicleta.'] },
-      { t: '5. Responsabilidade e danos', p: ['O condutor assume total responsabilidade durante o período do test ride, declarando que:'], i: [
-        'Será integralmente responsável por quaisquer multas, infrações ou penalidades decorrentes da utilização do veículo;',
-        'Responderá por quaisquer danos causados à motocicleta, a terceiros ou ao patrimônio público ou privado;',
-        'Em caso de danos, autoriza a concessionária a realizar a cobrança do valor de franquia (quando aplicável) ou do valor integral do prejuízo, na ausência de cobertura securitária;',
-        'Autoriza, desde já, o acionamento de seguro do veículo, quando existente, ciente das condições e eventuais custos.'] },
-      { t: '6. Dados pessoais', p: [`Autorizo a ${d.razao_social || 'concessionária'} a tratar os dados informados neste termo e a imagem da minha CNH para registro e segurança do test ride e para contato sobre este atendimento. A imagem da CNH é apagada automaticamente após ${d.retencao_dias} dias.`], i: [] },
-      { t: '7. Autorização e ciência', p: ['Declaro que li, compreendi e concordo integralmente com todos os termos deste documento, assumindo total responsabilidade pela condução da motocicleta durante o período do test ride.'], i: [] },
+      { t: '2. Habilitação e CNH', p: ['Declaro que:'], i: [
+        'Tenho CNH válida, na categoria A, e apresentei o documento à concessionária antes do test ride, como prova de que posso pilotar.',
+        `Autorizo ${emp} a fotografar, conferir e guardar a imagem da minha CNH como comprovação dessa habilitação.`,
+        'Estou bem de saúde e não usei bebida alcoólica, drogas ou remédios que atrapalhem a direção.',
+        'Tenho experiência para pilotar a(s) moto(s) deste termo.'] },
+      { t: '4. Regras do test ride', p: [], i: [
+        'Usar capacete afivelado. Recomendamos luvas, calçado fechado e roupa adequada.',
+        'Respeitar as leis de trânsito.',
+        'Não levar garupa e não deixar outra pessoa pilotar.',
+        `Ficar dentro do percurso: ${d.limite_percurso || '—'}.`,
+        `Devolver a moto em até ${d.tempo_max_min} minutos.`,
+        'Não fazer manobras arriscadas e cuidar bem da moto.'] },
+      { t: '5. Responsabilidade', p: ['Durante o test ride, a moto fica sob minha responsabilidade. Por isso:'], i: [
+        'Pago as multas desse período e autorizo a concessionária a me indicar como condutor(a) ao órgão de trânsito.',
+        'Respondo pelos danos que eu causar à moto, a outras pessoas ou a bens.',
+        'Se houver dano, pago a franquia do seguro, quando houver, ou o valor do conserto, se não houver seguro.'] },
+      { t: '6. Dados pessoais (LGPD)', p: [
+        `${emp} usa meus dados e a imagem da minha CNH apenas para realizar o test ride, comprovar minha habilitação, cumprir a lei e falar comigo sobre este atendimento (Lei 13.709/2018).`,
+        `A imagem da CNH fica guardada por ${d.retencao_dias} dias e depois é apagada. Os dados deste termo ficam guardados pelo prazo legal, para defesa de direitos. Só são repassados quando necessário, como a órgãos de trânsito ou à seguradora.`,
+        'Posso pedir à concessionária acesso, correção ou exclusão dos meus dados, nos limites da lei.'], i: [] },
+      { t: '7. Concordância', p: ['Li este termo, entendi e concordo com tudo o que está escrito.'], i: [] },
     ];
   }
 
   const dadosTermo = (r) => {
     const l = loja(r.loja_id) || {};
-    return { ...r, razao_social: l.razao_social || 'BRAVICK Comércio de Motos Ltda', retencao_dias: parseInt(S.config.retencao_cnh_dias, 10) || 45 };
+    return { ...r, razao_social: l.razao_social || 'BRAVICK Comércio de Motos Ltda', retencao_dias: parseInt(S.config.retencao_cnh_dias, 10) || 90 };
   };
 
   function tamanhoImagem(dataUrl) {
@@ -619,12 +622,13 @@
     titulo('1. Identificação do condutor');
     campos([['Nome completo', d.cliente_nome]]);
     campos([['CPF', d.cliente_cpf], ['Data de nascimento', d.cliente_nascimento ? fmtData(d.cliente_nascimento) : '—'], ['Telefone', d.cliente_telefone]]);
-    campos([['Nº de registro da CNH', d.cnh_numero], ['Categoria', d.cnh_categoria], ['Validade da CNH', fmtData(d.cnh_validade)]]);
+    campos([['CNH', d.cnh_arquivo || d.cnh_enviada_em ? 'Apresentada e arquivada' : 'Apresentada'], ['Nº de registro', d.cnh_numero], ['Categoria', d.cnh_categoria]]);
     campos([['E-mail', d.cliente_email], ['Cidade do test ride', d.cidade]]);
     secao(secoes[0]);
 
     titulo('3. Informações da motocicleta');
-    campos([['Marca', 'Royal Enfield'], ['Modelo', d.moto_modelo], ['Placa', d.moto_placa]]);
+    campos([['Marca', 'Royal Enfield'], ['Placa(s)', d.moto_placa]]);
+    paragrafo(`Modelo(s): ${d.moto_modelo || '—'}`);
     campos([['Saída', fmtDH(d.saida_em)], ['Retorno previsto', fmtDH(d.retorno_previsto_em)], ['Responsável', d.vendedor_nome]]);
     secoes.slice(1).forEach(secao);
 
@@ -899,7 +903,7 @@
     let ultima = ''; try { ultima = localStorage.getItem('trb-loja') || ''; } catch (_) { /* sem armazenamento */ }
     return { passo: 1, loja_id: (ls.find((l) => l.id === ultima) || ls[0])?.id || '', cnh: null, lendo: false, erroLeitura: '', lidos: [], leuIA: false,
       passoLeitura: '',
-      f: { moto_id: '', nome: '', cpf: '', telefone: '', email: '', nascimento: '', registro: '', categoria: '', validade: '' },
+      f: { motos: [], nome: '', cpf: '', telefone: '', email: '', nascimento: '', registro: '', categoria: '', validade: '' },
       tempo: null, limite: null, ciente: false, sigCliente: [], sigResp: [], ride: null, pdfBlob: null };
   }
 
@@ -924,7 +928,7 @@
     const pdf = W.cnh?.tipo === 'application/pdf';
     view().innerHTML = `<div class="page" style="max-width:720px">${cabecalhoPassos()}
       <div class="card stack">
-        <div><h1>Foto da CNH</h1><small>Fotografe a CNH aberta do cliente. Os dados são preenchidos automaticamente.</small></div>
+        <div><h1>Foto da CNH</h1><small>Fotografe a CNH do cliente. Ela fica arquivada na concessionária como prova da habilitação.</small></div>
         ${ls.length > 1 ? `<div><span style="display:block;font-size:13px;font-weight:600;margin-bottom:8px">Loja</span><div class="seg">${ls.map((l) => `<label><input type="radio" name="loja" value="${l.id}" ${W.loja_id === l.id ? 'checked' : ''}><span>${esc(l.nome)}</span></label>`).join('')}</div></div>` : ''}
         <div class="capture ${W.cnh ? 'has' : ''}" id="cap">
           ${W.cnh ? (pdf ? `<div class="ph" style="color:#fff">${I.doc}<b>${esc(W.cnh.nome)}</b><br><small style="color:#ddd">PDF anexado</small></div>` : `<img src="${W.cnh.dataUrl}" alt="CNH do cliente">`)
@@ -933,27 +937,25 @@
           ${W.lendo ? `<div class="busy"><div><div class="spin"></div><span id="status-leitura">${esc(W.passoLeitura || 'Lendo a CNH…')}</span><br><small class="muted" style="font-weight:400">Na primeira vez o aparelho baixa a leitura automática</small></div></div>` : ''}
         </div>
         ${W.erroLeitura ? `<div class="banner warn">${I.alert}<div>${esc(W.erroLeitura)}</div></div>` : ''}
-        ${W.cnh && !W.lendo ? `<div class="actions"><button class="btn primary lg" style="flex:1" data-seguir>${W.leuIA ? 'Conferir dados' : 'Preencher os dados'} ${I.next}</button>${!W.leuIA ? `<button class="btn" data-reler>Ler de novo</button>` : ''}</div>`
+        ${W.cnh ? `<div class="actions"><button class="btn primary lg" style="flex:1" data-seguir>Preencher os dados ${I.next}</button></div>`
           : `<div class="actions"><button class="btn primary lg" style="flex:1" data-cam ${W.lendo ? 'disabled' : ''}>${I.camera} Tirar foto</button><button class="btn lg" data-arq ${W.lendo ? 'disabled' : ''}>${I.upload} Arquivo</button></div>`}
         ${!W.cnh && !obrig ? '<button class="btn ghost" data-sem>Continuar sem foto</button>' : ''}
         <input type="file" id="in-cam" accept="image/*" capture="environment" class="hidden">
         <input type="file" id="in-arq" accept="image/*,application/pdf" class="hidden">
-        <small class="muted">A foto fica guardada por ${parseInt(S.config.retencao_cnh_dias, 10) || 45} dias e depois é apagada automaticamente.</small>
+        <small class="muted">A foto fica guardada por ${parseInt(S.config.retencao_cnh_dias, 10) || 90} dias e depois é apagada automaticamente. O registro do test ride continua guardado.</small>
       </div></div>`;
-    on(view(), 'input[name=loja]', 'change', (e) => { W.loja_id = e.target.value; W.f.moto_id = ''; W.tempo = null; W.limite = null; });
-    if (S.config.leitura_ia !== true) prepararOCR().catch(() => {}); // adianta o download enquanto a foto é tirada
+    on(view(), 'input[name=loja]', 'change', (e) => { W.loja_id = e.target.value; W.f.motos = []; W.tempo = null; W.limite = null; });
     on(view(), '[data-cam]', 'click', () => $('#in-cam').click());
     on(view(), '[data-arq]', 'click', () => $('#in-arq').click());
     on(view(), '[data-tirar]', 'click', () => { W.cnh = null; W.erroLeitura = ''; W.leuIA = false; W.lidos = []; passoCNH(); });
     on(view(), '[data-seguir]', 'click', () => irPasso(2));
     on(view(), '[data-sem]', 'click', () => irPasso(2));
-    on(view(), '[data-reler]', 'click', () => lerCNH());
     const escolher = async (e) => {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
       try { W.cnh = await prepararCNH(file); } catch (err) { return toast(erroAmigavel(err), true); }
-      lerCNH();
+      passoCNH(); // sem leitura automática: o vendedor digita os dados no próximo passo
     };
     $('#in-cam').addEventListener('change', escolher);
     $('#in-arq').addEventListener('change', escolher);
@@ -988,80 +990,64 @@
   function situacaoCNH(f) {
     const erros = [];
     if (f.categoria && !CATS_MOTO.includes(f.categoria)) erros.push('Categoria sem habilitação para motocicleta. É obrigatória a categoria A.');
-    const v = brParaISO(f.validade);
-    if (v && v < hojeLocal()) erros.push(`CNH vencida em ${f.validade}. O test ride não pode ser realizado.`);
     return erros;
   }
 
   function passoDados() {
     const f = W.f, motos = S.motos.filter((m) => m.ativo && m.loja_id === W.loja_id);
-    const cl = (k) => (W.lidos.includes(k) ? 'input lido' : 'input');
+    f.motos = f.motos.filter((id) => motos.some((m) => m.id === id));
     view().innerHTML = `<div class="page" style="max-width:720px">${cabecalhoPassos()}
       <form class="card form-grid" id="f-dados" novalidate>
-        <div><h1>Dados do cliente</h1><small>${W.leuIA ? 'O que está em verde veio da foto da CNH. Confira e complete.' : 'Preencha os dados do cliente.'}</small></div>
+        <div><h1>Dados do cliente</h1><small>Preencha os dados conferindo a CNH apresentada.</small></div>
         <div id="avisos"></div>
-        <label class="f"><span>Moto do test ride <em>*</em></span><select class="input" name="moto_id"><option value="">Selecione…</option>${motos.map((m) => `<option value="${m.id}" ${f.moto_id === m.id ? 'selected' : ''}>${esc(m.modelo)}${m.placa ? ' · ' + esc(m.placa) : ''}</option>`).join('')}</select>
-          ${motos.length ? '' : `<div class="hint" style="color:var(--bad)">Nenhuma moto cadastrada para ${esc(loja(W.loja_id)?.nome || 'esta loja')}. ${isGestor() ? '<a href="#/motos">Cadastrar moto</a>' : 'Peça ao gestor para cadastrar.'}</div>`}</label>
-        <label class="f"><span>Nome completo <em>*</em></span><input class="${cl('nome')}" name="nome" maxlength="120" autocomplete="off" value="${esc(f.nome)}"></label>
+        <div class="f"><span style="display:block;font-size:13px;font-weight:600;margin-bottom:8px">Motos do test ride <em>*</em> <small class="muted" style="font-weight:400">— pode marcar mais de uma</small></span>
+          <div class="perm-grid" id="motos">${motos.map((m) => `<label class="check"><input type="checkbox" name="moto" value="${m.id}" ${f.motos.includes(m.id) ? 'checked' : ''}> ${esc(m.modelo)}${m.placa ? ' · ' + esc(m.placa) : ''}</label>`).join('')}</div>
+          ${motos.length ? '' : `<div class="hint" style="color:var(--bad)">Nenhuma moto cadastrada para ${esc(loja(W.loja_id)?.nome || 'esta loja')}. ${isGestor() ? '<a href="#/motos">Cadastrar moto</a>' : 'Peça ao gestor para cadastrar.'}</div>`}</div>
+        <label class="f"><span>Nome completo <em>*</em></span><input class="input" name="nome" maxlength="120" autocomplete="off" value="${esc(f.nome)}"></label>
         <div class="form-grid cols-2">
-          <label class="f"><span>CPF <em>*</em></span><input class="${cl('cpf')}" name="cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off" value="${esc(f.cpf)}"></label>
+          <label class="f"><span>CPF <em>*</em></span><input class="input" name="cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off" value="${esc(f.cpf)}"></label>
           <label class="f"><span>Telefone (WhatsApp) <em>*</em></span><input class="input" name="telefone" inputmode="tel" placeholder="(17) 91234-5678" autocomplete="off" value="${esc(f.telefone)}"></label>
         </div>
-
-        <div id="resumo-cnh"></div>
-        <div id="extra" class="hidden">
-          <div class="form-grid cols-2" style="margin-top:4px">
-            <label class="f"><span>Categoria da CNH</span><select class="${cl('categoria')}" name="categoria"><option value="">Não informada</option>${CATS_TODAS.map((c) => `<option value="${c}" ${f.categoria === c ? 'selected' : ''}>${c}${CATS_MOTO.includes(c) ? '' : ' (não habilita moto)'}</option>`).join('')}</select></label>
-            <label class="f"><span>Validade da CNH</span><input class="${cl('validade')}" name="validade" inputmode="numeric" placeholder="DD/MM/AAAA" autocomplete="off" value="${esc(f.validade)}"></label>
-            <label class="f"><span>Nº de registro da CNH</span><input class="${cl('registro')}" name="registro" inputmode="numeric" maxlength="11" autocomplete="off" value="${esc(f.registro)}"></label>
-            <label class="f"><span>Data de nascimento</span><input class="${cl('nascimento')}" name="nascimento" inputmode="numeric" placeholder="DD/MM/AAAA" autocomplete="off" value="${esc(f.nascimento)}"></label>
-            <label class="f" style="grid-column:1/-1"><span>E-mail (opcional)</span><input class="input" name="email" type="email" inputmode="email" placeholder="cliente@email.com" autocomplete="off" value="${esc(f.email)}"></label>
+        <button type="button" class="btn ghost sm" data-extra style="justify-self:start">Mais dados (opcional)</button>
+        <div id="extra" class="${f.categoria || f.registro || f.nascimento || f.email ? '' : 'hidden'}">
+          <div class="form-grid cols-2">
+            <label class="f"><span>Categoria da CNH</span><select class="input" name="categoria"><option value="">Não informada</option>${CATS_TODAS.map((c) => `<option value="${c}" ${f.categoria === c ? 'selected' : ''}>${c}${CATS_MOTO.includes(c) ? '' : ' (não habilita moto)'}</option>`).join('')}</select></label>
+            <label class="f"><span>Nº de registro da CNH</span><input class="input" name="registro" inputmode="numeric" maxlength="11" autocomplete="off" value="${esc(f.registro)}"></label>
+            <label class="f"><span>Data de nascimento</span><input class="input" name="nascimento" inputmode="numeric" placeholder="DD/MM/AAAA" autocomplete="off" value="${esc(f.nascimento)}"></label>
+            <label class="f"><span>E-mail</span><input class="input" name="email" type="email" inputmode="email" placeholder="cliente@email.com" autocomplete="off" value="${esc(f.email)}"></label>
           </div>
         </div>
 
         <div class="actions" style="justify-content:space-between"><button type="button" class="btn" data-voltar>${I.back} Voltar</button><button class="btn primary" type="submit">Continuar ${I.next}</button></div>
       </form></div>`;
     const form = $('#f-dados');
-    const campos = ['moto_id', 'nome', 'cpf', 'telefone', 'email', 'nascimento', 'registro', 'categoria', 'validade'];
-    const ler = () => campos.forEach((k) => { f[k] = form[k].value.trim(); });
-
-    // Resumo do que veio da CNH — o vendedor só abre se precisar corrigir
-    const pintarResumo = () => {
-      const aberto = !$('#extra').classList.contains('hidden');
-      const temCat = !!f.categoria, temVal = !!brParaISO(f.validade);
-      const txt = temCat && temVal
-        ? `CNH: categoria <b>${esc(f.categoria)}</b> · válida até <b>${esc(f.validade)}</b>`
-        : temCat || temVal
-          ? `CNH: ${temCat ? 'categoria <b>' + esc(f.categoria) + '</b>' : 'validade <b>' + esc(f.validade) + '</b>'} — o resto não foi lido`
-          : 'Categoria e validade não foram lidas da foto. A foto fica guardada no atendimento.';
-      $('#resumo-cnh').innerHTML = `<div class="banner ${temCat && temVal ? 'ok' : 'warn'}" style="justify-content:space-between;align-items:center">
-        <div style="display:flex;gap:10px">${temCat && temVal ? I.check : I.alert}<div>${txt}</div></div>
-        <button type="button" class="btn sm" data-extra>${aberto ? 'Ocultar' : 'Corrigir'}</button></div>`;
-      on($('#resumo-cnh'), '[data-extra]', 'click', () => { $('#extra').classList.toggle('hidden'); pintarResumo(); });
+    const campos = ['nome', 'cpf', 'telefone', 'email', 'nascimento', 'registro', 'categoria'];
+    const ler = () => {
+      campos.forEach((k) => { f[k] = form[k].value.trim(); });
+      f.motos = $$('input[name=moto]:checked', form).map((x) => x.value);
     };
     const avisar = () => {
       const erros = situacaoCNH(f);
       $('#avisos').innerHTML = erros.map((e) => `<div class="banner bad" style="margin-bottom:8px">${I.alert}<div><b>Não é possível continuar.</b> ${esc(e)}</div></div>`).join('');
       $('button[type=submit]', form).disabled = erros.length > 0;
-      pintarResumo();
     };
+    on(form, '[data-extra]', 'click', () => $('#extra').classList.toggle('hidden'));
     form.cpf.addEventListener('input', (e) => { e.target.value = maskCPF(e.target.value); });
     form.telefone.addEventListener('input', (e) => { e.target.value = maskFone(e.target.value); });
     form.registro.addEventListener('input', (e) => { e.target.value = digitos(e.target.value).slice(0, 11); });
-    ['nascimento', 'validade'].forEach((k) => form[k].addEventListener('input', (e) => { e.target.value = maskData(e.target.value); }));
+    form.nascimento.addEventListener('input', (e) => { e.target.value = maskData(e.target.value); });
     form.addEventListener('input', () => { ler(); avisar(); });
     form.addEventListener('change', () => { ler(); avisar(); });
     on(form, '[data-voltar]', 'click', () => { ler(); irPasso(1); });
     form.addEventListener('submit', (e) => {
       e.preventDefault(); ler();
-      const erro = (campo, msg) => { toast(msg, true); form[campo]?.focus(); };
-      if (!f.moto_id) return erro('moto_id', 'Selecione a moto do test ride.');
+      const erro = (campo, msg) => { toast(msg, true); form[campo]?.focus?.(); };
+      if (!f.motos.length) return toast('Selecione ao menos uma moto do test ride.', true);
       if (f.nome.split(/\s+/).length < 2) return erro('nome', 'Informe o nome completo do cliente.');
       if (!validaCPF(f.cpf)) return erro('cpf', 'CPF inválido.');
       if (digitos(f.telefone).length < 10) return erro('telefone', 'Telefone inválido. Informe DDD e número.');
       if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return erro('email', 'E-mail inválido.');
       if (f.nascimento && (!brParaISO(f.nascimento) || brParaISO(f.nascimento) >= hojeLocal())) return erro('nascimento', 'Data de nascimento inválida.');
-      if (f.validade && !brParaISO(f.validade)) return erro('validade', 'Validade da CNH inválida (DD/MM/AAAA).');
       if (situacaoCNH(f).length) return avisar();
       irPasso(3);
     });
@@ -1069,15 +1055,16 @@
   }
 
   function rascunhoRide() {
-    const f = W.f, l = loja(W.loja_id), m = S.motos.find((x) => x.id === f.moto_id);
+    const f = W.f, l = loja(W.loja_id), ms = S.motos.filter((x) => f.motos.includes(x.id));
+    const placas = ms.map((x) => x.placa).filter(Boolean);
     if (W.tempo === null) W.tempo = l.tempo_max_min;
     if (W.limite === null) W.limite = l.limite_percurso;
     return {
       loja_id: l.id, loja_nome: l.nome, cidade: l.cidade, vendedor_nome: S.me.nome,
-      moto_id: m?.id || null, moto_modelo: m?.modelo || '', moto_placa: m?.placa || null,
+      moto_id: ms[0]?.id || null, moto_modelo: ms.map((x) => x.modelo).join(' + '), moto_placa: placas.length ? placas.join(', ') : null,
       cliente_nome: f.nome, cliente_cpf: f.cpf, cliente_telefone: f.telefone, cliente_email: f.email || null,
       cliente_nascimento: brParaISO(f.nascimento) || null, cnh_numero: f.registro || null,
-      cnh_categoria: f.categoria || null, cnh_validade: brParaISO(f.validade) || null,
+      cnh_categoria: f.categoria || null, cnh_validade: null,
       tempo_max_min: W.tempo, limite_percurso: W.limite,
     };
   }
@@ -1088,7 +1075,7 @@
     view().innerHTML = `<div class="page" style="max-width:720px">${cabecalhoPassos()}
       <div class="card stack">
         <div><h1>Termo de responsabilidade</h1><small>Apresente o termo ao cliente antes de coletar as assinaturas.</small></div>
-        <dl class="dl">${linha('Condutor', r.cliente_nome)}${linha('CPF', r.cliente_cpf)}${linha('CNH', r.cnh_categoria || r.cnh_validade ? `${r.cnh_categoria ? 'Categoria ' + r.cnh_categoria : 'Categoria não informada'}${W.f.validade ? ' · válida até ' + W.f.validade : ''}` : 'Foto anexada ao atendimento')}${linha('Moto', r.moto_modelo + (r.moto_placa ? ' · ' + r.moto_placa : ''))}${linha('Loja', `${r.loja_nome} · ${r.cidade}`)}${linha('Responsável', r.vendedor_nome)}</dl>
+        <dl class="dl">${linha('Condutor', r.cliente_nome)}${linha('CPF', r.cliente_cpf)}${linha('CNH', W.cnh ? 'Apresentada e arquivada' + (r.cnh_categoria ? ' · categoria ' + r.cnh_categoria : '') : (r.cnh_categoria ? 'Categoria ' + r.cnh_categoria : 'Sem foto'))}${linha(W.f.motos.length > 1 ? 'Motos' : 'Moto', r.moto_modelo + (r.moto_placa ? ' · ' + r.moto_placa : ''))}${linha('Loja', `${r.loja_nome} · ${r.cidade}`)}${linha('Responsável', r.vendedor_nome)}</dl>
         <div class="form-grid cols-2">
           <label class="f"><span>Tempo máximo (minutos)</span><input class="input" type="number" id="tempo" min="5" max="120" inputmode="numeric" value="${r.tempo_max_min}"></label>
           <label class="f"><span>Limite do percurso</span><input class="input" id="limite" maxlength="160" value="${esc(r.limite_percurso)}"></label>
@@ -1174,7 +1161,7 @@
       Object.assign(campos, { cnh_arquivo: caminho, cnh_arquivo_tipo: W.cnh.tipo, cnh_enviada_em: new Date().toISOString() });
     })());
     if (!W.ride.termo_arquivo) tarefas.push((async () => {
-      if (!W.pdfBlob) W.pdfBlob = await gerarTermoPDF(W.ride);
+      if (!W.pdfBlob) W.pdfBlob = await gerarTermoPDF({ ...W.ride, cnh_arquivo: W.ride.cnh_arquivo || (W.cnh ? 'arquivada' : null) });
       const caminho = `${id}/termo.pdf`;
       const { error } = await sb.storage.from('termos').upload(caminho, W.pdfBlob, { contentType: 'application/pdf', upsert: true });
       if (error) throw error;
@@ -1276,10 +1263,10 @@
       <div class="card"><div class="section-title"><h2>Cliente</h2><button class="btn sm" data-contato>${I.edit} Corrigir contato</button></div>
         <dl class="dl">${linha('CPF', txt(r.cliente_cpf))}${linha('Nascimento', r.cliente_nascimento ? fmtData(r.cliente_nascimento) : '—')}${linha('Telefone', txt(r.cliente_telefone))}${linha('E-mail', txt(r.cliente_email))}</dl></div>
       <div class="card"><div class="section-title"><h2>CNH</h2>${r.cnh_arquivo ? `<button class="btn sm" data-cnh>${I.doc} Ver documento</button>` : ''}</div>
-        <dl class="dl">${linha('Nº de registro', txt(r.cnh_numero))}${linha('Categoria', txt(r.cnh_categoria))}${linha('Validade', fmtData(r.cnh_validade))}
-        ${linha('Documento', r.cnh_arquivo ? `Guardado desde ${fmtData(diaLocal(r.cnh_enviada_em))}${r.cnh_lida_por_ia ? ' · dados lidos automaticamente' : ''}` : (r.cnh_enviada_em ? 'Apagado após o prazo de retenção' : 'Não anexado'))}</dl></div>
+        <dl class="dl">${linha('Nº de registro', txt(r.cnh_numero))}${linha('Categoria', txt(r.cnh_categoria))}${r.cnh_validade ? linha('Validade', fmtData(r.cnh_validade)) : ''}
+        ${linha('Documento', r.cnh_arquivo ? `Guardado desde ${fmtData(diaLocal(r.cnh_enviada_em))}` : (r.cnh_enviada_em ? 'Apagado após o prazo de retenção' : 'Não anexado'))}</dl></div>
       <div class="card"><h2 style="margin-bottom:12px">Test ride</h2>
-        <dl class="dl">${linha('Moto', esc(r.moto_modelo) + (r.moto_placa ? ' · ' + esc(r.moto_placa) : ''))}${linha('Loja', `${txt(r.loja_nome)} · ${txt(r.cidade)}`)}${linha('Saída', fmtDH(r.saida_em))}${linha('Retorno previsto', fmtDH(r.retorno_previsto_em))}
+        <dl class="dl">${linha(/\+/.test(r.moto_modelo || '') ? 'Motos' : 'Moto', esc(r.moto_modelo) + (r.moto_placa ? ' · ' + esc(r.moto_placa) : ''))}${linha('Loja', `${txt(r.loja_nome)} · ${txt(r.cidade)}`)}${linha('Saída', fmtDH(r.saida_em))}${linha('Retorno previsto', fmtDH(r.retorno_previsto_em))}
         ${linha('Tempo máximo', `${r.tempo_max_min} min`)}${linha('Responsável', txt(r.vendedor_nome))}${linha('Limite do percurso', txt(r.limite_percurso), true)}</dl></div>
       ${isGestor() ? `<div class="actions" style="margin-top:14px">${cancelado ? '' : `<button class="btn danger" data-cancelar>Cancelar test ride</button>`}${isMaster() ? `<button class="btn danger" data-excluir>${I.trash} Excluir registro</button>` : ''}</div>` : ''}
     </div>`;
@@ -1441,10 +1428,11 @@
   }
 
   // ------------------------------------------------------------------ administração: usuários
-  // PIN de 6 números: é o que a pessoa digita para entrar, no teclado numérico.
+  // PIN de 4 letras ou números. Sem O/0 e I/1 para não confundir ao passar adiante.
   function novoPin() {
-    const b = new Uint32Array(6); crypto.getRandomValues(b);
-    return Array.from(b, (n) => n % 10).join('');
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const b = new Uint32Array(4); crypto.getRandomValues(b);
+    return Array.from(b, (n) => A[n % A.length]).join('');
   }
 
   function mostrarAcesso(nome, usuario, senha) {
@@ -1462,9 +1450,55 @@
 
   function campoPin(valor) {
     return `<label class="f"><span>PIN <em>*</em></span>
-      <div style="display:flex;gap:8px"><input class="input" name="senha" type="text" inputmode="numeric" maxlength="6" autocomplete="off" value="${esc(valor)}" style="flex:1;font-size:20px;letter-spacing:4px">
+      <div style="display:flex;gap:8px"><input class="input" name="senha" type="text" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(valor)}" style="flex:1;font-size:20px;letter-spacing:4px;text-transform:uppercase">
       <button type="button" class="btn" data-gerar>Gerar</button></div>
-      <div class="hint">6 números. Fica visível para você anotar e passar à pessoa.</div></label>`;
+      <div class="hint">4 letras ou números. Fica visível para você passar à pessoa.</div></label>`;
+  }
+
+  // Cadastro rápido: primeiro nome + PIN. O login é o próprio nome (sem acento).
+  function loginLivre(nome, existentes) {
+    let base = sugerirUsuario(nome);
+    while (base.length < 3) base += '1';
+    let u = base, n = 2;
+    while (existentes.includes(u)) u = base.slice(0, 18) + n++;
+    return u;
+  }
+
+  function formRapido(us) {
+    const ls = S.lojas.filter((x) => x.ativo);
+    const existentes = us.map((x) => x.usuario).filter(Boolean);
+    const m = modal(`<h2>Novo colaborador</h2>
+      <form id="f-rapido" class="form-grid" novalidate>
+        <label class="f"><span>Primeiro nome <em>*</em></span><input class="input" name="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Carla">
+          <div class="hint" id="login-prev">O login será o próprio nome.</div></label>
+        ${campoPin(novoPin())}
+        ${ls.length > 1 ? `<div class="f"><span style="display:block;font-size:13px;font-weight:600;margin-bottom:8px">Loja</span><div class="seg">${ls.map((x, i) => `<label><input type="radio" name="loja" value="${x.id}" ${i === 0 ? 'checked' : ''}><span>${esc(x.nome)}</span></label>`).join('')}</div></div>` : ''}
+        <div class="f"><span style="display:block;font-size:13px;font-weight:600;margin-bottom:8px">Perfil</span><div class="seg">
+          <label><input type="radio" name="perfil" value="vendedor" checked><span>Vendedor</span></label>
+          <label><input type="radio" name="perfil" value="gestor"><span>Gestor</span></label></div></div>
+        <div class="actions"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn primary" type="submit">Criar acesso</button></div>
+      </form>`);
+    const f = $('#f-rapido', m.el);
+    const prev = () => { const n = f.nome.value.trim(); $('#login-prev', f).innerHTML = n ? `Login: <b>${esc(loginLivre(n, existentes))}</b>` : 'O login será o próprio nome.'; };
+    f.nome.addEventListener('input', prev);
+    on(f, '[data-gerar]', 'click', () => { f.senha.value = novoPin(); });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const primeiro = f.nome.value.trim().split(/\s+/)[0] || '';
+      const nome = primeiro ? primeiro[0].toUpperCase() + primeiro.slice(1) : '';
+      const pin = f.senha.value.trim().toUpperCase();
+      if (!sugerirUsuario(nome)) return toast('Informe o primeiro nome.', true);
+      if (!PIN_OK.test(pin)) return toast('O PIN precisa ter 4 letras ou números.', true);
+      const lojaSel = $('input[name=loja]:checked', f)?.value || ls[0]?.id;
+      if (!lojaSel) return toast('Cadastre uma loja antes.', true);
+      const usuario = loginLivre(nome, existentes);
+      const solta = travar($('button[type=submit]', f), 'Criando…');
+      try {
+        await invocar('admin-usuarios', { acao: 'criar', nome, usuario, perfil: $('input[name=perfil]:checked', f).value,
+          todas_lojas: false, lojas: [lojaSel], senha: senhaDoPin(pin), trocar_senha: false });
+        m.fechar(); mostrarAcesso(nome, usuario, pin); telaUsuarios();
+      } catch (err) { solta(); toast(erroAmigavel(err), true); }
+    });
   }
 
   function formUsuario(u) {
@@ -1472,7 +1506,7 @@
     const d = u || { perfil: 'vendedor', lojas: [], todas_lojas: false };
     const m = modal(`<h2>${novo ? 'Novo usuário' : 'Editar usuário'}</h2>
       <form id="f-user" class="form-grid" novalidate>
-        <label class="f"><span>Nome completo <em>*</em></span><input class="input" name="nome" maxlength="120" value="${esc(d.nome || '')}">
+        <label class="f"><span>Nome <em>*</em></span><input class="input" name="nome" maxlength="120" value="${esc(d.nome || '')}">
           <div class="hint">É o nome que sai no termo como responsável pela concessionária.</div></label>
         <div class="form-grid cols-2">
           <label class="f"><span>Usuário (login) <em>*</em></span><input class="input" name="usuario" maxlength="20" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(d.usuario || '')}" ${novo ? '' : 'readonly'}>
@@ -1502,16 +1536,16 @@
       e.preventDefault();
       const corpo = { nome: f.nome.value.trim(), usuario: f.usuario.value.trim().toLowerCase(), perfil: f.perfil.value,
         todas_lojas: f.todas_lojas.checked, lojas: $$('input[name=lj]:checked', f).map((x) => x.value) };
-      if (corpo.nome.split(/\s+/).length < 2) return toast('Informe nome e sobrenome.', true);
+      if (!corpo.nome) return toast('Informe o nome.', true);
       if (novo && !/^[a-z0-9][a-z0-9._-]{2,19}$/.test(corpo.usuario)) return toast('Usuário inválido. Use de 3 a 20 letras ou números, sem espaços.', true);
-      if (novo && !/^\d{6}$/.test(f.senha.value.trim())) return toast('O PIN precisa ter 6 números.', true);
+      if (novo && !PIN_OK.test(f.senha.value.trim())) return toast('O PIN precisa ter 4 letras ou números.', true);
       if (!corpo.todas_lojas && !corpo.lojas.length && corpo.perfil !== 'master') return toast('Selecione ao menos uma loja.', true);
       if (!novo && u.id === S.me.id && corpo.perfil !== 'master') return toast('Você não pode remover seu próprio perfil Master.', true);
       const solta = travar($('button[type=submit]', f), 'Salvando…');
       try {
         if (novo) {
-          const senha = f.senha.value.trim();
-          await invocar('admin-usuarios', { acao: 'criar', ...corpo, senha, trocar_senha: f.trocar.checked });
+          const senha = f.senha.value.trim().toUpperCase();
+          await invocar('admin-usuarios', { acao: 'criar', ...corpo, senha: senhaDoPin(senha), trocar_senha: f.trocar.checked });
           m.fechar(); mostrarAcesso(corpo.nome, corpo.usuario, senha);
         } else {
           const { usuario, ...upd } = corpo;
@@ -1533,11 +1567,11 @@
         on(ms.el, '[data-gerar]', 'click', () => { f2.senha.value = novoPin(); });
         f2.addEventListener('submit', async (ev) => {
           ev.preventDefault();
-          const senha = f2.senha.value.trim();
-          if (!/^\d{6}$/.test(senha)) return toast('O PIN precisa ter 6 números.', true);
+          const senha = f2.senha.value.trim().toUpperCase();
+          if (!PIN_OK.test(senha)) return toast('O PIN precisa ter 4 letras ou números.', true);
           const solta = travar($('button[type=submit]', f2), 'Salvando…');
           try {
-            await invocar('admin-usuarios', { acao: 'redefinir_senha', id: u.id, senha, trocar_senha: f2.trocar.checked });
+            await invocar('admin-usuarios', { acao: 'redefinir_senha', id: u.id, senha: senhaDoPin(senha), trocar_senha: f2.trocar.checked });
             ms.fechar(); m.fechar(); mostrarAcesso(u.nome, u.usuario || u.email, senha); telaUsuarios();
           } catch (err) { solta(); toast(erroAmigavel(err), true); }
         });
@@ -1557,7 +1591,7 @@
     const { data, error } = await sb.from('perfis').select('*').order('nome');
     if (error) return toast(erroAmigavel(error), true);
     const us = data || [];
-    view().innerHTML = `<div class="page" style="max-width:900px"><div class="page-head"><h1>Usuários</h1><button class="btn primary" data-novo>${I.plus} Novo usuário</button></div>
+    view().innerHTML = `<div class="page" style="max-width:900px"><div class="page-head"><h1>Usuários</h1><div class="actions" style="margin:0"><button class="btn" data-completo>Cadastro completo</button><button class="btn primary" data-novo>${I.plus} Novo colaborador</button></div></div>
       <input class="input" type="search" placeholder="Buscar por nome ou usuário" id="bu" style="margin-bottom:12px" aria-label="Buscar usuário">
       <div class="card" id="lu"></div></div>`;
     const pintar = () => {
@@ -1571,7 +1605,8 @@
       on($('#lu'), '[data-u]', 'click', (e) => { e.preventDefault(); formUsuario(us.find((x) => x.id === e.currentTarget.dataset.u)); });
     };
     $('#bu').addEventListener('input', pintar);
-    on(view(), '[data-novo]', 'click', () => formUsuario(null));
+    on(view(), '[data-novo]', 'click', () => formRapido(us));
+    on(view(), '[data-completo]', 'click', () => formUsuario(null));
     pintar();
   }
 
@@ -1617,7 +1652,7 @@
     const c = S.config;
     view().innerHTML = `<div class="page" style="max-width:760px"><h1 style="margin-bottom:16px">Configurações</h1>
       <form class="card form-grid" id="f-cfg" novalidate>
-        <label class="f"><span>Guardar a foto da CNH por (dias)</span><input class="input" name="dias" type="number" min="1" max="365" value="${esc(parseInt(c.retencao_cnh_dias, 10) || 45)}">
+        <label class="f"><span>Guardar a foto da CNH por (dias)</span><input class="input" name="dias" type="number" min="1" max="365" value="${esc(parseInt(c.retencao_cnh_dias, 10) || 90)}">
           <div class="hint">Depois desse prazo a foto é apagada automaticamente. O termo assinado continua guardado.</div></label>
         <label class="check"><input type="checkbox" name="obrig" ${c.cnh_obrigatoria !== false ? 'checked' : ''}> Exigir a foto da CNH em todo test ride</label>
         <label class="check"><input type="checkbox" name="ia" ${c.leitura_ia === true ? 'checked' : ''}> Ler a CNH com IA (exige a função “ler-cnh” e uma chave no servidor)</label>
@@ -1633,7 +1668,7 @@
       const solta = travar($('button[type=submit]', f), 'Salvando…');
       const agora = new Date().toISOString();
       const { error } = await sb.from('configuracoes').upsert([
-        { chave: 'retencao_cnh_dias', valor: Math.min(365, Math.max(1, parseInt(f.dias.value, 10) || 45)), atualizado_em: agora },
+        { chave: 'retencao_cnh_dias', valor: Math.min(365, Math.max(1, parseInt(f.dias.value, 10) || 90)), atualizado_em: agora },
         { chave: 'cnh_obrigatoria', valor: f.obrig.checked, atualizado_em: agora },
         { chave: 'leitura_ia', valor: f.ia.checked, atualizado_em: agora },
         { chave: 'mensagem_whatsapp', valor: msg, atualizado_em: agora },

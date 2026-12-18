@@ -1,7 +1,7 @@
 {
-  "name": "TEST RIDE BRAVICK",
-  "short_name": "Test Ride",
-  "description": "Test ride digital da BRAVICK Royal Enfield: CNH, termo, assinatura e envio por WhatsApp.",
+  "name": "TEST RIDE - ROYAL ENFIELD BRAVICK",
+  "short_name": "Test Ride RE",
+  "description": "Termo digital de test ride da Royal Enfield Bravick: CNH, termo, assinatura e envio por WhatsApp.",
   "lang": "pt-BR",
   "start_url": "./#/inicio",
   "scope": "./",

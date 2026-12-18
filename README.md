@@ -1,12 +1,12 @@
-# TEST RIDE BRAVICK
+# TEST RIDE - ROYAL ENFIELD BRAVICK
 
-PWA de test ride digital da BRAVICK Royal Enfield: foto da CNH com leitura automática no próprio aparelho (sem IA), termo de responsabilidade, assinatura na tela e envio do termo por WhatsApp.
+PWA de test ride digital da Royal Enfield Bravick: foto da CNH (arquivada como prova da habilitação), termo de responsabilidade, assinatura na tela e envio do termo por WhatsApp.
 
 Sistema independente (não usa o banco do CRM). Mesmo modelo do RH Grupo Nogueira Lins: GitHub Pages + Supabase.
 
 ## Fluxo do atendimento
-1. **CNH** — foto; os dados são lidos no próprio celular (OCR) e preenchidos. PDF é aceito, com preenchimento manual.
-2. **Dados** — só moto, nome, CPF e telefone. Categoria e validade vêm da foto; quando lidas, bloqueiam CNH vencida ou sem categoria A.
+1. **CNH** — foto (ou PDF), arquivada por 90 dias. Sem leitura automática.
+2. **Dados** — uma ou mais motos, nome, CPF e telefone (obrigatórios). Categoria, nº da CNH, nascimento e e-mail são opcionais.
 3. **Termo** — texto completo na tela, tempo máximo e limite do percurso.
 4. **Assinaturas** — cliente e responsável assinam com o dedo.
 5. **Pronto** — WhatsApp em um toque, ver, baixar ou compartilhar o PDF.
@@ -14,14 +14,14 @@ Sistema independente (não usa o banco do CRM). Mesmo modelo do RH Grupo Nogueir
 ## Perfis
 - **Vendedor:** registra e vê os próprios test rides.
 
-O Master cadastra cada pessoa com nome, usuário e um PIN de 6 números — sem e-mail e sem senha longa.
+O Master cadastra cada colaborador só com o primeiro nome (que vira o login) e um PIN de 4 letras ou números.
 - **Gestor:** vê todos da(s) sua(s) loja(s), cadastra motos, exporta Excel e cancela.
 - **Master:** tudo, mais usuários, lojas, configurações e auditoria.
 
 ## Segurança
 - Regras de acesso no banco (Row Level Security). A chave em `config.js` é a chave **pública**.
 - Depois de assinado, o termo não muda: só contato, status e arquivos podem ser alterados.
-- Foto da CNH apagada após o prazo de retenção (padrão 45 dias), quando um gestor abre o app.
+- Foto da CNH apagada após o prazo de retenção (padrão 90 dias); o registro do test ride é mantido, quando um gestor abre o app.
 - Toda alteração fica na auditoria. Sessão expira após 60 min sem uso.
 
 ## Arquivos

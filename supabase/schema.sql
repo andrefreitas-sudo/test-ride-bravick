@@ -64,7 +64,7 @@ create table if not exists public.configuracoes (
   atualizado_em timestamptz not null default now()
 );
 insert into public.configuracoes (chave, valor) values
-  ('retencao_cnh_dias', '45'::jsonb),
+  ('retencao_cnh_dias', '90'::jsonb),
   ('cnh_obrigatoria', 'true'::jsonb),
   ('leitura_ia', 'false'::jsonb),
   ('mensagem_whatsapp', to_jsonb(
@@ -338,7 +338,7 @@ begin
   return query
     select t.id, t.cnh_arquivo from public.test_rides t
     where t.cnh_arquivo is not null
-      and t.cnh_enviada_em < now() - make_interval(days => coalesce(dias, 45))
+      and t.cnh_enviada_em < now() - make_interval(days => coalesce(dias, 90))
       and public.acessa_test_ride(t)
     limit 200;
 end $$;
